@@ -1,0 +1,146 @@
+name: "lean-fc-sync"
+description: "Sync and verify standalone Lean 4 Palomar repositories against google-deepmind/formal-conjectures."
+author: "liuhua"
+
+inputs:
+  command:
+    description: "Subcommand to run: diff, annotate, or matrix."
+    required: false
+    default: "matrix"
+  local-file:
+    description: "Path to standalone Challenge.lean (for diff)."
+    required: false
+    default: ""
+  upstream-file:
+    description: "Path to upstream formal-conjectures .lean file (for diff/annotate)."
+    required: false
+    default: ""
+  repos-dir:
+    description: "Directory containing standalone Palomar repositories (for matrix)."
+    required: false
+    default: ""
+  fc-dir:
+    description: "Path to google-deepmind/formal-conjectures checkout (for matrix)."
+    required: false
+    default: ""
+  entry-id:
+    description: "Palomar Registry entry ID (for annotate)."
+    required: false
+    default: ""
+  theorem:
+    description: "Optional target declaration name."
+    required: false
+    default: ""
+  format:
+    description: "Output format: table, markdown, json, or patch."
+    required: false
+    default: "table"
+  fail-on-drift:
+    description: "Fail the step (exit 1) when drift or missing entries are found."
+    required: false
+    default: "true"
+  github-annotations:
+    description: "Emit GitHub Actions ::error and ::warning annotations."
+    required: false
+    default: "true"
+  step-summary:
+    description: "Append Markdown summary to $GITHUB_STEP_SUMMARY."
+    required: false
+    default: "true"
+  python-version:
+    description: "Python version to configure via actions/setup-python."
+    required: false
+    default: "3.12"
+
+outputs:
+  status:
+    description: "Overall sync status (e.g. exact_match, drift, matched, drifted)."
+    value: ${{ steps.run-sync.outputs.status }}
+  json:
+    description: "JSON payload produced by lean-fc-sync."
+    value: ${{ steps.run-sync.outputs.json }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Run lean-fc-sync
+      id: run-sync
+      shell: bash
+      env:
+        PYTHONPATH: "${{ github.action_path }}/src"
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_LOCAL_FILE: ${{ inputs.local-file }}
+        INPUT_UPSTREAM_FILE: ${{ inputs.upstream-file }}
+        INPUT_REPOS_DIR: ${{ inputs.repos-dir }}
+        INPUT_FC_DIR: ${{ inputs.fc-dir }}
+        INPUT_ENTRY_ID: ${{ inputs.entry-id }}
+        INPUT_THEOREM: ${{ inputs.theorem }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
+        INPUT_GITHUB_ANNOTATIONS: ${{ inputs.github-annotations }}
+        INPUT_STEP_SUMMARY: ${{ inputs.step-summary }}
+      run: |
+        set -euo pipefail
+        ARGS=("$INPUT_COMMAND")
+        case "$INPUT_COMMAND" in
+          diff)
+            ARGS+=("$INPUT_LOCAL_FILE" "$INPUT_UPSTREAM_FILE")
+            ;;
+          annotate)
+            ARGS+=("$INPUT_UPSTREAM_FILE")
+            if [[ -n "$INPUT_ENTRY_ID" ]]; then
+              ARGS+=("--id" "$INPUT_ENTRY_ID")
+            fi
+            ;;
+          matrix)
+            ARGS+=("$INPUT_REPOS_DIR" "$INPUT_FC_DIR")
+            ;;
+          *)
+            echo "::error::Unsupported lean-fc-sync command: $INPUT_COMMAND"
+            exit 2
+            ;;
+        esac
+
+        if [[ -n "$INPUT_THEOREM" && "$INPUT_COMMAND" != "matrix" ]]; then
+          ARGS+=("--theorem" "$INPUT_THEOREM")
+        fi
+
+        JSON_FILE="$(mktemp)"
+        trap 'rm -f "$JSON_FILE"' EXIT
+
+        # Capture JSON output cleanly for action outputs.
+        JSON_ARGS=("${ARGS[@]}" "--json")
+        set +e
+        python3 -m lean_fc_sync "${JSON_ARGS[@]}" > "$JSON_FILE"
+        JSON_RC=$?
+        set -e
+
+        if [[ -s "$JSON_FILE" ]]; then
+          STATUS_VAL="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status") or ("drifted" if d.get("counts",{}).get("drifted",0)+d.get("counts",{}).get("missing",0)>0 else "matched"))' "$JSON_FILE" 2>/dev/null || echo "unknown")"
+          {
+            echo "status=$STATUS_VAL"
+            echo "json<<EOF_LEAN_FC_SYNC"
+            cat "$JSON_FILE"
+            echo ""
+            echo "EOF_LEAN_FC_SYNC"
+          } >> "$GITHUB_OUTPUT"
+        fi
+
+        # Run user-facing formatted command with annotations, step summary, and drift gate.
+        DISPLAY_ARGS=("${ARGS[@]}" "--format" "$INPUT_FORMAT")
+        if [[ "$INPUT_GITHUB_ANNOTATIONS" == "true" && "$INPUT_COMMAND" != "annotate" ]]; then
+          DISPLAY_ARGS+=("--github-annotations")
+        fi
+        if [[ "$INPUT_STEP_SUMMARY" == "true" ]]; then
+          DISPLAY_ARGS+=("--step-summary")
+        fi
+        if [[ "$INPUT_FAIL_ON_DRIFT" == "true" && "$INPUT_COMMAND" != "annotate" ]]; then
+          DISPLAY_ARGS+=("--fail-on-drift")
+        fi
+
+        python3 -m lean_fc_sync "${DISPLAY_ARGS[@]}"

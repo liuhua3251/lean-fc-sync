@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lean-fc-sync"
+version = "0.1.0"
+description = "Synchronize and verify standalone Lean 4 Palomar repositories against google-deepmind/formal-conjectures."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.9"
+authors = [
+  { name = "liuhua" },
+]
+keywords = ["lean4", "formal-conjectures", "palomar", "formal-verification", "cli"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Mathematics",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/liuhua3251/lean-fc-sync"
+Repository = "https://github.com/liuhua3251/lean-fc-sync"
+Issues = "https://github.com/liuhua3251/lean-fc-sync/issues"
+
+[project.scripts]
+lean-fc-sync = "lean_fc_sync.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
